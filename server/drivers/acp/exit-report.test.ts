@@ -18,7 +18,7 @@ describe("an engine's exit in plain words", () => {
     for (const plain of [0, 1, 3, 255, null]) expect(exitInWords(plain), String(plain)).toBeNull();
   });
 
-  // #763: Google's runtime 1.4.3 SIGKILLed itself on Linux with no memory pressure. Nothing records an out-of-memory
+  // Google's runtime 1.4.3 SIGKILLed itself on Linux with no memory pressure. Nothing records an out-of-memory
   // kill, so the words do not point at memory as the likely cause.
   it("says a SIGKILL does not tell why, and does not call running out of memory the usual cause", () => {
     expect(exitInWords(null, "SIGKILL")).toBe("it was killed (SIGKILL) without saying why: by the system, for example when memory runs out, or by itself");

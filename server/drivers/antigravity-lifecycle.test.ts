@@ -220,7 +220,7 @@ describe("Antigravity initialization diagnostics", () => {
     acp.close();
   });
 
-  // #763: the runtime killed itself within two seconds and printed nothing; the version is what a report needs.
+  // The runtime killed itself within two seconds and printed nothing; the version is what a report needs.
   it("names the runtime version when it is killed before answering, and only the version it knows", async () => {
     const child = fakeChild(null);
     const acp = client();
