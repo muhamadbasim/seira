@@ -1,7 +1,8 @@
 import type { IncomingMessage } from "node:http";
+import { join, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { placeConfirmed, placeLostAs, PLACE_LOST_MESSAGE } from "./place-lost.ts";
-import { GENERIC_PUBLIC_ERROR, isPublicError, PublicError, publicErrorMessage, publicErrorText, PUBLIC_ERROR_MARK, inheritingPublicDecision, upstreamFailure, withheld } from "./public-error.ts";
+import { GENERIC_PUBLIC_ERROR, isPublicError, PublicError, publicErrorMessage, publicErrorText, PUBLIC_ERROR_MARK, inheritingPublicDecision, saveFailureCode, upstreamFailure, withheld } from "./public-error.ts";
 import { userErrorThrown } from "./user-errors.ts";
 import { WebhookRequestError } from "./webhook-requests.ts";
 
@@ -16,6 +17,36 @@ describe("publicErrorMessage", () => {
     expect(publicErrorMessage("/some/private/path.ts:12")).toBe("Something went wrong. Try again.");
     expect(publicErrorMessage({ stack: "boom" }, "Not run.")).toBe("Not run.");
     expect(publicErrorMessage(new Error(""))).toBe("Something went wrong. Try again.");
+  });
+});
+
+describe("saveFailureCode", () => {
+  const dataDir = resolve("data");
+  const fsError = (code: string, syscall: string, path?: string) =>
+    Object.assign(new Error(`${code}: failed`), { code, syscall, ...(path ? { path } : {}) });
+
+  it.each(["ENOSPC", "EDQUOT"])("names %s as a full disk, with or without a path", (code) => {
+    expect(saveFailureCode(fsError(code, "write"), dataDir)).toBe("disk_full");
+    expect(saveFailureCode(fsError(code, "open", join(dataDir, "bots.json.tmp")), dataDir)).toBe("disk_full");
+  });
+
+  it.each(["EACCES", "EPERM", "EROFS"])("names %s inside the data folder as not writable", (code) => {
+    expect(saveFailureCode(fsError(code, "open", join(dataDir, "config.json.tmp")), dataDir)).toBe("data_dir_not_writable");
+    expect(saveFailureCode(fsError(code, "mkdir", dataDir), dataDir)).toBe("data_dir_not_writable");
+  });
+
+  it("does not blame the data folder for another path, or for an error with no path", () => {
+    expect(saveFailureCode(fsError("EACCES", "open", resolve("elsewhere", "file")), dataDir)).toBeUndefined();
+    expect(saveFailureCode(fsError("EACCES", "open", `${dataDir}-old`), dataDir)).toBeUndefined();
+    expect(saveFailureCode(fsError("EPERM", "kill"), dataDir)).toBeUndefined();
+  });
+
+  it("ignores errors that are not a failed file operation", () => {
+    expect(saveFailureCode(fsError("EACCES", "spawn tool", join(dataDir, "tool")), dataDir)).toBeUndefined();
+    expect(saveFailureCode(fsError("ENOSPC", "watch", dataDir), dataDir)).toBeUndefined();
+    expect(saveFailureCode(Object.assign(new Error("remote"), { code: "ENOSPC" }), dataDir)).toBeUndefined();
+    expect(saveFailureCode(fsError("ENOENT", "open", join(dataDir, "bots.json")), dataDir)).toBeUndefined();
+    expect(saveFailureCode(undefined, dataDir)).toBeUndefined();
   });
 });
 

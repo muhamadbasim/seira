@@ -1,4 +1,5 @@
 import type { IncomingMessage } from "node:http";
+import { isAbsolute, relative, sep } from "node:path";
 
 import { redactSecretsInText } from "./redact.ts";
 
@@ -57,6 +58,21 @@ export function inheritingPublicDecision<T extends Error>(source: unknown, wrapp
 function logInternal(error: unknown, where: string): void {
   const detail = error instanceof Error ? error.stack ?? error.message : String(error);
   console.error(`[http] ${where} failed: ${redactSecretsInText(detail)}`);
+}
+
+export type SaveFailureCode = "disk_full" | "data_dir_not_writable";
+
+/** The stable code a client gets for a file operation that failed for lack of room or of write access. It carries no
+ * path. A refused access counts only inside `dataDir`: the same errno elsewhere says nothing about that folder. */
+export function saveFailureCode(error: unknown, dataDir: string): SaveFailureCode | undefined {
+  const { code, syscall, path } = Object(error) as { code?: unknown; syscall?: unknown; path?: unknown };
+  // Node reports ENOSPC from `watch` for the inotify watch limit, not for a full disk.
+  if (typeof syscall !== "string" || syscall === "watch" || syscall.startsWith("spawn")) return undefined;
+  if (code === "ENOSPC" || code === "EDQUOT") return "disk_full";
+  if (code !== "EACCES" && code !== "EPERM" && code !== "EROFS") return undefined;
+  if (typeof path !== "string") return undefined;
+  const inside = relative(dataDir, path);
+  return inside === ".." || inside.startsWith(`..${sep}`) || isAbsolute(inside) ? undefined : "data_dir_not_writable";
 }
 
 declare const chosenForClient: unique symbol;
